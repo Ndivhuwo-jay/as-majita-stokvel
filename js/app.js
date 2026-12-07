@@ -44,7 +44,8 @@
     return Math.max(0, Number(s.bankBalance) - (totals.collected - totals.withdrawnOut));
   }
   function years() {
-    const ys = new Set([now.getFullYear()]);
+    // Next year is always offered so it can be prepared before the first payment arrives
+    const ys = new Set([now.getFullYear(), now.getFullYear() + 1]);
     for (const p of state.payments) { const f = payMonth(p); if (f) ys.add(f.y); }
     return [...ys].sort((a, b) => b - a);
   }
