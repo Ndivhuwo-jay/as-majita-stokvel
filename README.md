@@ -1,12 +1,12 @@
 # As Majita Stokvel
 
-A savings ledger and audit app for As Majita Stokvel. Members contribute monthly from January to November and the savings, with interest, are paid out on 15 December. The app applies the Stokvel's constitution automatically and shows:
+A savings ledger and audit app for As Majita Stokvel. Members contribute monthly from January to November and on 15 December each member gets back what they paid in, less R50 for every missed month. Interest stays with the Stokvel. The app applies the Stokvel's constitution automatically and shows:
 
 - Total collected per month (on time vs late) and the running account balance, as charts
 - A monthly totals table: collected, late, missed months, penalties, withdrawals
 - A member ledger with each member's 11 months (January to November) and status: good standing, late, in arrears, withdrawn or expelled
 - What each member owes to get back in good standing
-- A 15 December payout projection, with each member's interest share
+- A 15 December payout projection for every member, expelled members included, with a payout CSV
 - A form to record payments and add members, plus CSV import and export
 
 It is plain HTML and JavaScript. There is no build step and no server.
@@ -52,17 +52,17 @@ The Firebase web config is not a secret. Access is controlled by `firestore.rule
 |---|---|
 | 4.1–4.4 | R300 a month from January to November (no December contribution), each due by the 7th of the next month (October by 7 November). Each payment is recorded for the month it pays for. A month whose first payment arrives after its due date is marked late. Paying more than R300 adds to savings. |
 | 5.1–5.2 | A month with no payment at all by the 7th of the next month is missed and costs a R50 penalty. The next payment settles the penalty first. Catching up after one missed month is R300 + R50 + R300 = R650. |
-| 6 | Payout on 15 December: savings plus share of interest. Interest is the account balance the treasurer enters (from the bank app) minus the money recorded in the app, less early withdrawals paid out. |
+| 6 | Payout on 15 December: what the member paid in, less R50 for every missed month. |
 | 7.1, 7.4 | A withdrawing member receives their savings less any unpaid penalties. Nothing is due after the withdrawal month. |
 | 7.2 | Penalties still unpaid on 15 December are deducted from that member's savings. |
-| 7.3, 8.1–8.2 | Interest is shared in proportion to savings, only among members who contributed in more than 7 months (8 or more). |
-| 9.1–9.2 | Three missed months in a row means automatic expulsion and all savings are forfeited. |
+| 8 | All interest stays in the Stokvel account. Interest is the account balance the treasurer enters (from the bank app) minus the money recorded in the app, less early withdrawals paid out. |
+| 9.1–9.2 | Three missed months in a row means automatic expulsion. No more contributions are due, but every month missed up to November, before and after expulsion, still costs R50. On 15 December the member gets back what they paid in less those penalties. A member who paid in less than their penalties gets nothing back. |
 
 The constitution does not cover some cases, so the app makes these choices:
 
 - A partial payment (under R300) is not a skipped month. The shortfall shows as arrears, with no penalty.
 - Penalties are Stokvel income, not member savings.
-- Penalties and forfeited savings are listed separately for members to decide on by majority vote (12.3).
+- Penalties and interest are listed separately for members to decide on by majority vote (12.3).
 
 ## CSV format
 

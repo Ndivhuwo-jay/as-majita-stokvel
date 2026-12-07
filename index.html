@@ -272,7 +272,7 @@ textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8
 
     <section data-panel="payout" hidden style="display:grid;gap:22px">
       <div class="panel">
-        <div class="panel-head"><h2>15 December payout</h2><span class="hint">Projection assumes every active member pays R300 on time up to November</span></div>
+        <div class="panel-head"><h2>15 December payout</h2><div class="row"><span class="hint">Projection assumes every active member pays R300 on time up to November</span><button class="btn sm" id="exportPayout">Export payout CSV</button></div></div>
         <div class="writer row" style="margin-bottom:14px">
           <div class="field" style="max-width:260px"><label for="bankIn">Stokvel account balance (R, from the bank app)</label><input id="bankIn" type="number" min="0" step="0.01"></div>
           <div class="field" style="max-width:180px"><label for="bankDate">Balance on</label><input id="bankDate" type="date"></div>
@@ -284,7 +284,7 @@ textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8
       <div class="grid2">
         <div class="panel"><h2 style="margin-bottom:12px">Where the money goes, projected</h2><div class="calc" id="fundCalc"></div></div>
         <div class="panel"><h2 style="margin-bottom:12px">Kept by the Stokvel</h2><div class="calc" id="fundKept"></div>
-          <p class="hint" style="margin-top:12px">The constitution does not say how penalties and forfeited savings are used. Members can decide this by majority vote (12.3).</p></div>
+          <p class="hint" style="margin-top:12px">Penalties and interest stay in the Stokvel account. Members can decide how to use them by majority vote (12.3).</p></div>
       </div>
     </section>
 
@@ -294,10 +294,10 @@ textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8
         <div class="rules">
           <div class="rule"><span class="clause">4</span><div><p><b>R300 a month from January to November, due by the 7th of the next month.</b> October's contribution is due by 7 November, and November's, the last of the year, by 7 December. There is no December contribution. Each payment is recorded for the month it pays for. If a month's first payment arrives after its due date, the month is marked late. Paying more than R300 adds to your savings.</p><p class="muted small">Paying less than R300 is not a skipped month, but the shortfall shows as arrears.</p></div></div>
           <div class="rule"><span class="clause">5</span><div><p><b>R50 penalty for a skipped month.</b> A month with no payment at all by the 7th of the next month is missed and costs R50. The next payment settles the penalty first, then the savings. Catching up after one missed month is R300 + R50 + R300 = R650.</p><p class="muted small">Penalties are fees to the Stokvel, so they are not part of anyone's savings.</p></div></div>
-          <div class="rule"><span class="clause">6</span><div><p><b>Payout on 15 December.</b> Each member receives their savings plus their share of interest.</p></div></div>
-          <div class="rule"><span class="clause">7</span><div><p><b>Early withdrawal.</b> A withdrawing member gets their savings on the day they leave, less any penalties still owed (7.4). No contributions are due after the withdrawal month. They only share in interest if they contributed for more than 7 months (7.3).</p><p><b>Stopping without withdrawing (7.2).</b> Each missed month adds a R50 penalty. Penalties still unpaid on 15 December are deducted from that member's savings.</p></div></div>
-          <div class="rule"><span class="clause">8</span><div><p><b>Interest.</b> Interest is shared in proportion to savings, only among members who contributed in more than 7 months of the year (8 or more).</p></div></div>
-          <div class="rule"><span class="clause">9</span><div><p><b>Expulsion.</b> Three missed months in a row means automatic expulsion. The member forfeits all savings, which stay with the Stokvel. The secretary records it in writing (9.3).</p></div></div>
+          <div class="rule"><span class="clause">6</span><div><p><b>Payout on 15 December.</b> Each member gets back what they paid in, less R50 for every month they missed. Interest is not shared out.</p></div></div>
+          <div class="rule"><span class="clause">7</span><div><p><b>Early withdrawal.</b> A withdrawing member gets their savings on the day they leave, less any penalties still owed (7.4). No contributions are due after the withdrawal month.</p><p><b>Stopping without withdrawing (7.2).</b> Each missed month adds a R50 penalty. Penalties still unpaid on 15 December are deducted from that member's savings.</p></div></div>
+          <div class="rule"><span class="clause">8</span><div><p><b>Interest.</b> All interest stays in the Stokvel account. It is the account balance from the bank minus the money recorded here.</p></div></div>
+          <div class="rule"><span class="clause">9</span><div><p><b>Expulsion.</b> Three missed months in a row means automatic expulsion. No further contributions are due, but every month missed, before and after expulsion up to November, still costs R50. On 15 December the member gets back what they paid in less those penalties. A member who paid in less than their penalties gets nothing back. The secretary records it in writing (9.3).</p></div></div>
           <div class="rule"><span class="clause">10</span><div><p><b>Office bearers.</b> Chairperson Zwivhuya Rammela, Treasurer Vhanga Mudzunga, Secretary Ovhonala Makhera. The treasurer records payments and the account balance from the bank here. Interest is the balance minus the money recorded.</p></div></div>
         </div>
       </div>

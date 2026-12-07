@@ -75,7 +75,7 @@
       <div class="kpi"><span class="label">Collected in ${state.year}</span><span class="v num">${R0(T.collected)}</span><span class="d">${ledger.length} members on the register</span></div>
       <div class="kpi"><span class="label">In the account now</span><span class="v num">${R0(T.balance)}</span><span class="d">Includes ${R0(T.interest)} interest, less ${R0(T.withdrawnOut)} paid to early withdrawals</span></div>
       <div class="kpi"><span class="label">Projected ${RULES.PAYOUT_DAY} Dec payout</span><span class="v hero num">${R0(T.decPayoutProj)}</span><span class="d">If active members pay R300 for the remaining months</span></div>
-      <div class="kpi"><span class="label">Owed to the Stokvel</span><span class="v num ${T.arrears + T.penaltyOwed ? "neg" : ""}">${R0(T.arrears + T.penaltyOwed)}</span><span class="d">${R0(T.arrears)} contributions, ${R0(T.penaltyOwed)} penalties</span></div>
+      <div class="kpi"><span class="label">Owed to the Stokvel</span><span class="v num ${T.owedContrib + T.owedPenalties ? "neg" : ""}">${R0(T.owedContrib + T.owedPenalties)}</span><span class="d">${R0(T.owedContrib)} contributions, ${R0(T.owedPenalties)} penalties${T.owedBy.length ? `<br>${T.owedBy.map((o) => `${esc(o.name)} ${R0(o.amount)}`).join(" · ")}` : ""}</span></div>
       <div class="kpi"><span class="label">Members</span><div class="chips">${chips || '<span class="d">No members yet</span>'}</div></div>`;
   }
 
@@ -128,7 +128,7 @@
       const role = state.members.find((m) => m.id === r.id)?.role;
       return `<tr class="click ${state.openMember === r.id ? "open" : ""}" data-mid="${esc(r.id)}" tabindex="0">
         <td><b>${esc(r.name)}</b>${role ? `<div class="hint">${esc(role)}</div>` : ""}</td><td>${pill(r.status)}</td><td>${cellsHtml(r.cells)}</td>
-        <td class="r num">${R(r.totalPaid)}</td><td class="r num">${r.status === "expelled" ? `<span class="neg">Forfeited</span>` : R(r.savings)}</td>
+        <td class="r num">${R(r.totalPaid)}</td><td class="r num">${R(r.savings)}</td>
         <td class="r num ${owe ? "neg" : "dim"}">${owe ? R(owe) : "–"}</td><td class="r num">${r.monthsContributed}</td></tr>`;
     }).join("");
     $("#ledgerTable").innerHTML = head + `<tbody>${rows}</tbody>`;
@@ -142,8 +142,10 @@
     const pays = state.payments.filter((p) => p.memberId === r.id && payMonth(p)?.y === state.year).sort((a, b) => (a.date < b.date ? -1 : 1));
     const missed = r.cells.filter((c) => c.state === "missed").map((c) => MONTHS[c.m - 1]);
     let note = "";
-    if (r.status === "expelled") note = `Expelled automatically after three missed months in a row (ending ${MONTHS[r.expelledMonth - 1]}). ${R(r.forfeited)} in savings is forfeited to the Stokvel (9.2).`;
-    else if (r.status === "withdrawn") note = `Withdrew on ${fmtDate(r.withdrawn)}. Received ${R(r.savings)}${r.penaltyOwed ? ` after ${R(r.penaltyOwed)} penalties were deducted` : ""}. ${r.monthsContributed >= RULES.INTEREST_MIN_MONTHS ? "Qualifies for interest." : "Does not qualify for interest (7.3)."}`;
+    if (r.status === "expelled") note = `Expelled automatically after three missed months in a row (ending ${MONTHS[r.expelledMonth - 1]}). ` + (r.penaltyUnrecovered
+      ? `The ${R(r.totalPaid)} paid in does not cover the ${R(r.penaltiesCharged)} in penalties (${r.missedCount} missed months × R50), so nothing is refunded.`
+      : `Gets back ${R(r.savings)} on ${RULES.PAYOUT_DAY} December: ${R(r.totalPaid)} paid in less ${R(r.penaltiesCharged)} in penalties (${r.missedCount} missed months × R50). Each month missed after expulsion, up to November, also costs R50.`);
+    else if (r.status === "withdrawn") note = `Withdrew on ${fmtDate(r.withdrawn)}. Received ${R(r.savings)}${r.penaltyDeducted ? ` after ${R(r.penaltyDeducted)} penalties were deducted` : ""}.`;
     else if (r.arrears + r.penaltyOwed > 0) note = `To get back in good standing, pay ${R(r.arrears + r.penaltyOwed)}${r.penaltyOwed ? ` (${R(r.arrears)} contributions + ${R(r.penaltyOwed)} penalties)` : ""}, plus R300 for each new month.`;
     else note = r.credit ? `Ahead by ${R(r.credit)} above the R300 minimum. Extra contributions count as savings.` : "Up to date.";
     const payRows = pays.map((p) => `<tr><td class="num">${fmtDate(p.date)}</td><td>${fmtMonth(p)}</td><td class="r num">${R(p.amount)}</td><td>${lateTag(p)}</td><td class="muted">${esc(p.note || "")}</td><td class="r writer"><button class="btn sm danger" data-delpay="${esc(p.id)}">Delete</button></td></tr>`).join("");
@@ -155,7 +157,7 @@
         <div><span class="label">Penalties</span><b>${R(r.penaltiesCharged)} charged · ${R(r.penaltiesPaid)} paid</b></div>
         <div><span class="label">Missed months</span><b>${missed.join(", ") || "None"}</b></div>
         <div><span class="label">Late months</span><b>${r.lateCount}</b></div>
-        <div><span class="label">Savings</span><b>${r.status === "expelled" ? "Forfeited" : R(r.savings)}</b></div>
+        <div><span class="label">Savings</span><b>${R(r.savings)}</b></div>
       </div>
       <div class="tablewrap"><table><thead><tr><th>Date</th><th>For</th><th class="r">Amount</th><th></th><th>Note</th><th class="writer"></th></tr></thead><tbody>${payRows || `<tr><td colspan="6" class="dim">No payments in ${state.year}.</td></tr>`}</tbody></table></div>
       <div class="row writer">
@@ -242,15 +244,15 @@
   $("#payFilter").addEventListener("change", (e) => { state.filter = e.target.value; renderPayTable(); });
 
   function renderPayout({ ledger, totals: T }) {
-    const rows = ledger.filter((r) => r.status !== "expelled").sort((a, b) => b.payoutProj - a.payoutProj).map((r) => `<tr>
+    const order = { good: 0, late: 0, arrears: 0, withdrawn: 1, expelled: 2 };
+    const rows = [...ledger].sort((a, b) => order[a.status] - order[b.status] || b.payoutProj - a.payoutProj).map((r) => `<tr${r.status === "expelled" && !r.payoutNow ? ' class="dim"' : ""}>
       <td><b>${esc(r.name)}</b></td><td>${pill(r.status)}</td><td class="r num">${r.monthsContributed}${r.remaining ? ` → ${r.projMonths}` : ""}</td>
-      <td>${r.projSavingsQualifies ? '<span class="pill st-good">Yes</span>' : '<span class="pill st-withdrawn">No</span>'}</td>
-      <td class="r num">${R(r.contributions)}</td><td class="r num ${r.penaltyOwed ? "neg" : "dim"}">${r.penaltyOwed ? "−" + R(r.penaltyOwed) : "–"}</td>
-      <td class="r num">${R(r.savingsInterest)}</td><td class="r num">${R(r.payoutNow)}</td><td class="r num"><b>${R(r.payoutProj)}</b>${r.status === "withdrawn" ? `<div class="hint">${R(r.savings)} paid ${fmtDate(r.withdrawn)}</div>` : ""}</td></tr>`).join("");
-    const exp = ledger.filter((r) => r.status === "expelled").map((r) => `<tr class="dim"><td>${esc(r.name)}</td><td>${pill("expelled")}</td><td class="r num">${r.monthsContributed}</td><td>–</td><td class="r num">${R(r.contributions)}</td><td></td><td></td><td class="r num">${R(0)}</td><td class="r num">Forfeited</td></tr>`).join("");
-    $("#payoutTable").innerHTML = `<thead><tr><th>Member</th><th>Status</th><th class="r">Months paid</th><th>Interest</th><th class="r">Savings now</th><th class="r">Penalty deduction</th><th class="r">Interest now</th><th class="r">Payout if today</th><th class="r">Projected ${RULES.PAYOUT_DAY} Dec</th></tr></thead>
-      <tbody>${rows + exp || `<tr><td colspan="9" class="empty">No members yet.</td></tr>`}</tbody>
-      <tfoot><tr><td colspan="7">Paid out on ${RULES.PAYOUT_DAY} December</td><td class="r num">${R(T.decPayoutNow)}</td><td class="r num">${R(T.decPayoutProj)}</td></tr></tfoot>`;
+      <td class="r num">${R(r.totalPaid)}</td><td class="r num">${r.missedCount || "–"}</td>
+      <td class="r num ${r.penaltiesCharged ? "neg" : "dim"}">${r.penaltiesCharged ? "−" + R(r.penaltiesCharged) : "–"}${r.penaltyUnrecovered ? `<div class="hint">${R(r.penaltyUnrecovered)} not covered</div>` : ""}</td>
+      <td class="r num">${R(r.payoutNow)}</td><td class="r num"><b>${R(r.payoutProj)}</b>${r.status === "withdrawn" ? `<div class="hint">paid ${fmtDate(r.withdrawn)}</div>` : ""}</td></tr>`).join("");
+    $("#payoutTable").innerHTML = `<thead><tr><th>Member</th><th>Status</th><th class="r">Months paid</th><th class="r">Paid in</th><th class="r">Missed months</th><th class="r">Penalties (R50 each)</th><th class="r">Payout if today</th><th class="r">Projected ${RULES.PAYOUT_DAY} Dec</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="8" class="empty">No members yet.</td></tr>`}</tbody>
+      <tfoot><tr><td colspan="6">Paid out on ${RULES.PAYOUT_DAY} December</td><td class="r num">${R(T.decPayoutNow)}</td><td class="r num">${R(T.decPayoutProj)}</td></tr></tfoot>`;
     const s = state.settings["y" + state.year] || {};
     const bi = $("#bankIn"); if (document.activeElement !== bi) bi.value = s.bankBalance ?? "";
     const bd = $("#bankDate"); if (document.activeElement !== bd) bd.value = s.bankDate || todayISO;
@@ -258,7 +260,7 @@
     const gap = s.bankBalance == null ? 0 : Number(s.bankBalance) - held;
     $("#interestNote").innerHTML = s.bankBalance == null
       ? (T.interest ? `Interest: <b>${R(T.interest)}</b>. Enter the account balance to work it out from the bank.` : "Enter the account balance from the bank app to include interest.")
-      : `Bank ${R(s.bankBalance)}${s.bankDate ? ` on ${fmtDate(s.bankDate)}` : ""} − ${R(held)} recorded here${T.withdrawnOut ? " (after early withdrawals)" : ""} = <b>${R(T.interest)} interest</b>, shared by the members who qualify.` +
+      : `Bank ${R(s.bankBalance)}${s.bankDate ? ` on ${fmtDate(s.bankDate)}` : ""} − ${R(held)} recorded here${T.withdrawnOut ? " (after early withdrawals)" : ""} = <b>${R(T.interest)} interest</b>, kept by the Stokvel.` +
         (gap < 0 ? ` <span class="neg">The bank holds ${R(-gap)} less than recorded: check for payments recorded but not in the bank, or bank fees.</span>` : "");
     $("#fundCalc").innerHTML = `
       <div><span>Collected so far</span><span class="num">${R(T.collected)}</span></div>
@@ -266,14 +268,14 @@
       <div><span>Interest</span><span class="num">${R(T.interest)}</span></div>
       <div><span>Paid to early withdrawals</span><span class="num">−${R(T.withdrawnOut)}</span></div>
       <div class="total"><span>Expected in the account on ${RULES.PAYOUT_DAY} Dec</span><span class="num">${R(T.balanceProj)}</span></div>
-      <div><span>Paid out to members</span><span class="num">−${R(T.decPayoutProj)}</span></div>
+      <div><span>Paid out to members, expelled members included</span><span class="num">−${R(T.decPayoutProj)}</span></div>
       <div class="total"><span>Left with the Stokvel</span><span class="num">${R(T.fundProj)}</span></div>`;
     $("#fundKept").innerHTML = `
       <div><span>Penalties paid</span><span class="num">${R(T.penaltiesPaid)}</span></div>
-      <div><span>Unpaid penalties deducted from savings</span><span class="num">${R(T.penaltyOwed - ledger.filter((r) => r.status === "expelled").reduce((s, r) => s + r.penaltyOwed, 0))}</span></div>
-      <div><span>Forfeited by expelled members</span><span class="num">${R(T.forfeited)}</span></div>
-      ${T.unsharedProj ? `<div><span>Interest with no qualifying members</span><span class="num">${R(T.unsharedProj)}</span></div>` : ""}
-      <div class="total"><span>Total</span><span class="num">${R(T.fundProj)}</span></div>`;
+      <div><span>Unpaid penalties deducted from payouts</span><span class="num">${R(T.penaltyDeductedProj)}</span></div>
+      <div><span>Interest</span><span class="num">${R(T.interest)}</span></div>
+      <div class="total"><span>Total</span><span class="num">${R(T.fundProj)}</span></div>
+      ${T.penaltyUnrecovered ? `<p class="hint">${R(T.penaltyUnrecovered)} in penalties is not covered: those members saved less than they owe.</p>` : ""}`;
   }
 
   $("#yearSel").addEventListener("change", (e) => { state.year = +e.target.value; state.openMember = null; render(); });
@@ -344,8 +346,20 @@
   });
   $("#exportLedger").addEventListener("click", () => {
     const L = state.res.ledger;
-    const rows = L.map((r) => [r.name, STATUS[r.status], ...r.cells.map((c) => c.paid || (c.state === "missed" ? "missed" : "")), r.totalPaid, r.penaltiesCharged, r.penaltiesPaid, r.arrears, r.savings, r.monthsContributed, r.projSavingsQualifies ? "yes" : "no", r.payoutNow.toFixed(2), r.payoutProj.toFixed(2)]);
-    offerFile(`as-majita-ledger-${state.year}.csv`, toCsv([["member", "status", ...MONTHS.slice(0, RULES.LAST_MONTH), "total paid", "penalties charged", "penalties paid", "arrears", "savings", "months contributed", "qualifies for interest", "payout if today", `projected ${RULES.PAYOUT_DAY} Dec`], ...rows]), "Ledger CSV");
+    const rows = L.map((r) => [r.name, STATUS[r.status], ...r.cells.map((c) => c.paid || (c.state === "missed" ? "missed" : "")), r.totalPaid, r.penaltiesCharged, r.penaltiesPaid, r.arrears, r.savings, r.monthsContributed, r.payoutNow.toFixed(2), r.payoutProj.toFixed(2)]);
+    offerFile(`as-majita-ledger-${state.year}.csv`, toCsv([["member", "status", ...MONTHS.slice(0, RULES.LAST_MONTH), "total paid", "penalties charged", "penalties paid", "arrears", "savings", "months contributed", "payout if today", `projected ${RULES.PAYOUT_DAY} Dec`], ...rows]), "Ledger CSV");
+  });
+  $("#exportPayout").addEventListener("click", () => {
+    const { ledger: L, totals: T } = state.res;
+    const money = (n) => n.toFixed(2);
+    const rows = L.map((r) => [r.name, STATUS[r.status], r.monthsContributed, r.missedCount, money(r.totalPaid), money(r.penaltiesCharged), money(r.penaltiesPaid), money(r.penaltyDeducted), money(r.penaltyUnrecovered), money(r.payoutNow), money(r.payoutProj), r.status === "withdrawn" ? `paid ${r.withdrawn}` : ""]);
+    const kept = [["", "", "", "", "", "", "", "", "", "", "", ""],
+      [`Paid out on ${RULES.PAYOUT_DAY} December`, "", "", "", "", "", "", "", "", money(T.decPayoutNow), money(T.decPayoutProj), ""],
+      ["Kept by the Stokvel: penalties paid", "", "", "", "", "", "", "", "", "", money(T.penaltiesPaid), ""],
+      ["Kept by the Stokvel: unpaid penalties deducted", "", "", "", "", "", "", "", "", "", money(T.penaltyDeductedProj), ""],
+      ["Kept by the Stokvel: interest", "", "", "", "", "", "", "", "", "", money(T.interest), ""],
+      ["Kept by the Stokvel: total", "", "", "", "", "", "", "", "", "", money(T.fundProj), ""]];
+    offerFile(`as-majita-payout-${state.year}.csv`, toCsv([["member", "status", "months paid", "missed months", "paid in", "penalties charged", "penalties already paid", "penalties deducted from payout", "penalties not covered", "payout if today", `projected ${RULES.PAYOUT_DAY} Dec`, "note"], ...rows, ...kept]), "Payout CSV");
   });
   $("#copyCsv").addEventListener("click", () => { const t = $("#exportText"); navigator.clipboard?.writeText(t.value).then(() => toast("Copied"), () => { t.select(); toast("Press Ctrl+C to copy"); }); });
 

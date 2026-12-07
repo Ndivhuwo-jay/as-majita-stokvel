@@ -1,5 +1,6 @@
 // Contributions run January to November (LAST_MONTH); there is no December contribution
-const RULES = { MIN: 300, PENALTY: 50, CUTOFF_DAY: 7, EXPEL_AFTER: 3, INTEREST_MIN_MONTHS: 8, PAYOUT_DAY: 15, LAST_MONTH: 11 };
+// Every member, expelled ones included, gets back what they paid in less R50 per missed month; interest stays with the Stokvel
+const RULES = { MIN: 300, PENALTY: 50, CUTOFF_DAY: 7, EXPEL_AFTER: 3, PAYOUT_DAY: 15, LAST_MONTH: 11 };
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
 function parseDate(s) {
@@ -58,25 +59,42 @@ function computeYear({ members, payments, year, interest, today }) {
     const cells = [];
     const lastMonth = withdrawnThisYear ? wd.m : RULES.LAST_MONTH;
 
+    // Money received for a month settles unpaid penalties first, then adds to savings
+    const receive = (m, inMonth, paid) => {
+      totalPaid += paid;
+      const toPenalty = Math.min(paid, penaltiesCharged - penaltiesPaid);
+      penaltiesPaid += toPenalty;
+      contributions += paid - toPenalty;
+      const mt = monthTotals[m - 1];
+      mt.collected += paid;
+      for (const p of inMonth) p.late ? (mt.late += p.amount) : (mt.onTime += p.amount);
+      return toPenalty;
+    };
+
     for (let m = 1; m <= RULES.LAST_MONTH; m++) {
       const inMonth = pays.filter((p) => p.fm === m);
       const paid = inMonth.reduce((s, p) => s + p.amount, 0);
       if (m < start) { cells.push({ m, state: "na", paid: 0 }); continue; }
-      if (expelledMonth) { cells.push({ m, state: "expelled", paid }); continue; }
+      // Expelled members owe no more contributions, but every month they miss still costs the R50 penalty.
+      // Anything they still pay is theirs: it settles penalties first and the rest is refunded with their savings
+      if (expelledMonth) {
+        receive(m, inMonth, paid);
+        const missed = paid === 0 && m <= cm && todayISO > deadline(year, m);
+        if (missed) {
+          penaltiesCharged += RULES.PENALTY;
+          monthTotals[m - 1].missedCount++; monthTotals[m - 1].penalties += RULES.PENALTY;
+        }
+        cells.push({ m, state: missed ? "missed" : "expelled", paid });
+        continue;
+      }
       if (m > lastMonth) { cells.push({ m, state: "withdrawn", paid: 0 }); continue; }
       if (m > cm) { cells.push({ m, state: "future", paid: 0 }); continue; }
 
       const owed = m <= lastDue;
       const open = todayISO <= deadline(year, m);
-      totalPaid += paid;
-      const toPenalty = Math.min(paid, penaltiesCharged - penaltiesPaid);
-      penaltiesPaid += toPenalty;
-      contributions += paid - toPenalty;
+      const toPenalty = receive(m, inMonth, paid);
       const late = inMonth.length > 0 && inMonth[0].late;
-
       const mt = monthTotals[m - 1];
-      mt.collected += paid;
-      for (const p of inMonth) p.late ? (mt.late += p.amount) : (mt.onTime += p.amount);
 
       let state;
       if (paid > 0) {
@@ -104,7 +122,11 @@ function computeYear({ members, payments, year, interest, today }) {
     const penaltyOwed = penaltiesCharged - penaltiesPaid;
     const arrears = Math.max(0, due - contributions);
     const credit = Math.max(0, contributions - due);
-    const savings = Math.max(0, contributions - penaltyOwed);
+    // Unpaid penalties come off the savings; a member with too little saved cannot cover them all
+    const penaltyDeducted = Math.min(penaltyOwed, contributions);
+    const penaltyUnrecovered = penaltyOwed - penaltyDeducted;
+    const savings = contributions - penaltyDeducted;
+    const missedCount = cells.filter((c) => c.state === "missed").length;
     const lastSettled = [...cells].reverse().find((c) => c.state === "ontime" || c.state === "late" || c.state === "missed");
 
     let status;
@@ -120,35 +142,21 @@ function computeYear({ members, payments, year, interest, today }) {
     }
     const projContrib = contributions + remaining * RULES.MIN;
     const projMonths = monthsContributed + remaining;
-    const projSavings = Math.max(0, projContrib - penaltyOwed);
+    // By 15 December an expelled member will also have missed every month up to November not yet past its deadline
+    const projMissedAfter = expelledMonth ? cells.filter((c) => c.state === "expelled" && !c.paid).length : 0;
+    const projPenaltyDeducted = Math.min(penaltyOwed + projMissedAfter * RULES.PENALTY, projContrib);
+    const projSavings = projContrib - projPenaltyDeducted;
 
     if (withdrawnThisYear) monthTotals[wd.m - 1].withdrawals += savings;
 
     ledger.push({
       id: mem.id, name: mem.name, joined: mem.joined, withdrawn: mem.withdrawn || null,
       cells, status, due, totalPaid, contributions, penaltiesCharged, penaltiesPaid, penaltyOwed,
-      arrears, credit, savings, monthsContributed, lateCount, expelledMonth,
-      forfeited: expelledMonth ? contributions : 0,
+      arrears, credit, savings, monthsContributed, missedCount, lateCount, expelledMonth,
+      penaltyDeducted, penaltyUnrecovered, projPenaltyDeducted,
       remaining, projContrib, projMonths, projSavings,
+      payoutNow: savings, payoutProj: projSavings,
     });
-  }
-
-  const share = (key, monthsKey) => {
-    const q = ledger.filter((r) => r.status !== "expelled" && r[monthsKey] >= RULES.INTEREST_MIN_MONTHS);
-    const base = q.reduce((s, r) => s + r[key], 0);
-    for (const r of ledger) {
-      const ok = q.includes(r) && base > 0;
-      r[key + "Interest"] = ok ? (interest * r[key]) / base : 0;
-      r[key + "Qualifies"] = q.includes(r);
-    }
-    return base > 0 ? 0 : interest;
-  };
-  const unsharedNow = share("savings", "monthsContributed");
-  const unsharedProj = share("projSavings", "projMonths");
-
-  for (const r of ledger) {
-    r.payoutNow = r.status === "expelled" ? 0 : r.savings + r.savingsInterest;
-    r.payoutProj = r.status === "expelled" ? 0 : r.projSavings + r.projSavingsInterest;
   }
 
   const sum = (k, rows = ledger) => rows.reduce((s, r) => s + r[k], 0);
@@ -158,18 +166,24 @@ function computeYear({ members, payments, year, interest, today }) {
   for (const mt of monthTotals) { running += mt.collected - mt.withdrawals; mt.balance = running; mt.closedOrOpen = mt.month <= cm; }
 
   const active = ledger.filter((r) => r.status !== "expelled" && r.status !== "withdrawn");
-  const dec = ledger.filter((r) => r.status !== "expelled");
+  // Withdrawn members were paid when they left; everyone else, expelled members included, is paid on 15 December
+  const dec = ledger.filter((r) => r.status !== "withdrawn");
   const totals = {
     collected, withdrawnOut, interest,
     balance: collected - withdrawnOut + interest,
     penaltiesPaid: sum("penaltiesPaid"),
     penaltyOwed: sum("penaltyOwed"),
-    forfeited: sum("forfeited"),
+    penaltyDeducted: sum("penaltyDeducted"),
+    penaltyDeductedProj: sum("projPenaltyDeducted"),
+    penaltyUnrecovered: sum("penaltyUnrecovered"),
     arrears: sum("arrears"),
-    decPayoutNow: dec.reduce((s, r) => s + (r.status === "withdrawn" ? r.savingsInterest : r.payoutNow), 0),
-    decPayoutProj: dec.reduce((s, r) => s + (r.status === "withdrawn" ? r.projSavingsInterest : r.payoutProj), 0),
+    // Only active members still owe the Stokvel: expelled and withdrawn members' penalties come off their payout instead
+    owedContrib: sum("arrears", active),
+    owedPenalties: sum("penaltyOwed", active),
+    owedBy: active.filter((r) => r.arrears + r.penaltyOwed > 0).map((r) => ({ name: r.name, amount: r.arrears + r.penaltyOwed })),
+    decPayoutNow: sum("payoutNow", dec),
+    decPayoutProj: sum("payoutProj", dec),
     futureContrib: active.reduce((s, r) => s + r.remaining * RULES.MIN, 0),
-    unsharedNow, unsharedProj,
     counts: ledger.reduce((c, r) => ((c[r.status] = (c[r.status] || 0) + 1), c), {}),
   };
   totals.fundNow = totals.balance - totals.decPayoutNow;

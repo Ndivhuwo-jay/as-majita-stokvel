@@ -22,6 +22,33 @@ assert.equal(by["m-funi"].status, "expelled");
 assert.equal(by["m-jondow"].status, "good");
 assert.equal(by["m-jondow"].cells[9].state, "pending");
 assert.equal(Math.round(r.totals.decPayoutNow + r.totals.fundNow), Math.round(r.totals.balance));
+// Expelled members get back what they paid in less R50 per missed month, including months missed after expulsion.
+// On 21 October Trevor has missed Feb, Mar, May, Jun, Jul, then Aug and Sep after expulsion (October is not due yet)
+assert.equal(by["m-trevor"].totalPaid, 1500);
+assert.equal(by["m-trevor"].missedCount, 7);
+assert.equal(by["m-trevor"].penaltiesCharged, 350);
+assert.equal(by["m-trevor"].cells[7].state, "missed");
+assert.equal(by["m-trevor"].cells[9].state, "expelled");
+assert.equal(by["m-trevor"].payoutNow, 1150);
+// By 15 December October and November are missed too: 9 × R50 off R1 500
+assert.equal(by["m-trevor"].payoutProj, 1050);
+const trevorDec = computeYear({ members: s.members, payments: s.payments, year: 2026, interest: 0, today: "2026-12-08" }).ledger.find((l) => l.id === "m-trevor");
+assert.equal(trevorDec.missedCount, 9);
+assert.equal(trevorDec.payoutNow, 1050);
+// Funi paid nothing, so there is nothing to refund and the penalties cannot be recovered
+assert.equal(by["m-funi"].payoutNow, 0);
+assert.equal(by["m-funi"].penaltyUnrecovered, 250);
+// Everyone else gets their savings less unpaid penalties: Chinanga paid R11 000 with one penalty unpaid
+assert.equal(by["m-jabu"].payoutNow, 27800);
+// Owed to the Stokvel counts only active members: expelled members owe no contributions
+assert.equal(r.totals.owedContrib + r.totals.owedPenalties, r.ledger.filter((l) => l.status !== "expelled" && l.status !== "withdrawn").reduce((t, l) => t + l.arrears + l.penaltyOwed, 0));
+assert.ok(!r.totals.owedBy.some((o) => o.name === "Trevor" || o.name === "Funi"));
+// Interest stays with the Stokvel: payouts do not change, the Stokvel's share grows by the interest
+const withInterest = computeYear({ members: s.members, payments: s.payments, year: 2026, interest: 1587.27, today: "2026-10-21" });
+assert.equal(withInterest.totals.decPayoutNow, r.totals.decPayoutNow);
+assert.equal(Math.round((withInterest.totals.fundNow - r.totals.fundNow) * 100), 158727);
+// What the Stokvel keeps is exactly the penalties plus the interest
+assert.equal(Math.round(withInterest.totals.fundNow * 100), Math.round((withInterest.totals.penaltiesPaid + withInterest.totals.penaltyDeducted + 1587.27) * 100));
 
 assert.equal(deadline(2026, 10), "2026-11-07");
 assert.equal(deadline(2026, 12), "2027-01-07");
