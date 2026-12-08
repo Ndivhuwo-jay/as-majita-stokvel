@@ -43,6 +43,20 @@ assert.equal(by["m-jabu"].payoutNow, 27800);
 // Owed to the Stokvel counts only active members: expelled members owe no contributions
 assert.equal(r.totals.owedContrib + r.totals.owedPenalties, r.ledger.filter((l) => l.status !== "expelled" && l.status !== "withdrawn").reduce((t, l) => t + l.arrears + l.penaltyOwed, 0));
 assert.ok(!r.totals.owedBy.some((o) => o.name === "Trevor" || o.name === "Funi"));
+// A December withdrawal records what was actually paid; any difference stays with the Stokvel
+const wdMembers = (amount) => s.members.map((m) => (m.id === "m-makhera" ? { ...m, withdrawn: "2026-12-08", ...(amount != null && { withdrawnAmount: amount }) } : m));
+const wdRun = (amount) => computeYear({ members: wdMembers(amount), payments: s.payments, year: 2026, interest: 100, today: "2026-12-08" });
+const wd = wdRun(8750), mak = wd.ledger.find((l) => l.id === "m-makhera");
+assert.equal(mak.status, "withdrawn");
+assert.equal(mak.paidOut, 8750);
+assert.equal(mak.withdrawalKept, mak.savings - 8750);
+assert.equal(wd.totals.withdrawnOut, 8750);
+assert.equal(wd.monthTotals[10].withdrawals, 8750);
+assert.equal(Math.round(wd.totals.fundNow * 100), Math.round((wd.totals.penaltiesPaid + wd.totals.penaltyDeducted + wd.totals.withdrawalKept + 100) * 100));
+// Without a recorded amount, the member is assumed to have been paid their savings
+const wdPlain = wdRun(null).ledger.find((l) => l.id === "m-makhera");
+assert.equal(wdPlain.paidOut, wdPlain.savings);
+assert.equal(wdPlain.withdrawalKept, 0);
 // Interest stays with the Stokvel: payouts do not change, the Stokvel's share grows by the interest
 const withInterest = computeYear({ members: s.members, payments: s.payments, year: 2026, interest: 1587.27, today: "2026-10-21" });
 assert.equal(withInterest.totals.decPayoutNow, r.totals.decPayoutNow);

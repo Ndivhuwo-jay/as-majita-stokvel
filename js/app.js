@@ -146,7 +146,8 @@
     if (r.status === "expelled") note = `Expelled automatically after three missed months in a row (ending ${MONTHS[r.expelledMonth - 1]}). ` + (r.penaltyUnrecovered
       ? `The ${R(r.totalPaid)} paid in does not cover the ${R(r.penaltiesCharged)} in penalties (${r.missedCount} missed months × R50), so nothing is refunded.`
       : `Gets back ${R(r.savings)} on ${RULES.PAYOUT_DAY} December: ${R(r.totalPaid)} paid in less ${R(r.penaltiesCharged)} in penalties (${r.missedCount} missed months × R50). Each month missed after expulsion, up to November, also costs R50.`);
-    else if (r.status === "withdrawn") note = `Withdrew on ${fmtDate(r.withdrawn)}. Received ${R(r.savings)}${r.penaltyDeducted ? ` after ${R(r.penaltyDeducted)} penalties were deducted` : ""}.`;
+    else if (r.status === "withdrawn") note = `Withdrew on ${fmtDate(r.withdrawn)}. Received ${R(r.paidOut)}. Savings were ${R(r.savings)}${r.penaltyDeducted ? ` after ${R(r.penaltyDeducted)} penalties were deducted` : ""}` +
+      (r.withdrawalKept > 0 ? `, so ${R(r.withdrawalKept)} stays with the Stokvel.` : r.withdrawalKept < 0 ? `, so ${R(-r.withdrawalKept)} more than the savings was paid.` : ".");
     else if (r.arrears + r.penaltyOwed > 0) note = `To get back in good standing, pay ${R(r.arrears + r.penaltyOwed)}${r.penaltyOwed ? ` (${R(r.arrears)} contributions + ${R(r.penaltyOwed)} penalties)` : ""}, plus R300 for each new month.`;
     else note = r.credit ? `Ahead by ${R(r.credit)} above the R300 minimum. Extra contributions count as savings.` : "Up to date.";
     const payRows = pays.map((p) => `<tr><td class="num">${fmtDate(p.date)}</td><td>${fmtMonth(p)}</td><td class="r num">${R(p.amount)}</td><td>${lateTag(p)}</td><td class="muted">${esc(p.note || "")}</td><td class="r writer"><button class="btn sm danger" data-delpay="${esc(p.id)}">Delete</button></td></tr>`).join("");
@@ -162,7 +163,7 @@
       </div>
       <div class="tablewrap"><table><thead><tr><th>Date</th><th>For</th><th class="r">Amount</th><th></th><th>Note</th><th class="writer"></th></tr></thead><tbody>${payRows || `<tr><td colspan="6" class="dim">No payments in ${state.year}.</td></tr>`}</tbody></table></div>
       <div class="row writer">
-        ${r.status === "withdrawn" ? `<button class="btn sm" data-unwithdraw="${esc(r.id)}">Undo withdrawal</button>` : r.status !== "expelled" ? `<label class="hint" for="wd-${esc(r.id)}">Withdrawal date</label><input type="date" id="wd-${esc(r.id)}" value="${todayISO}" style="width:auto"><button class="btn sm" data-withdraw="${esc(r.id)}">Record withdrawal</button>` : ""}
+        ${r.status === "withdrawn" ? `<button class="btn sm" data-unwithdraw="${esc(r.id)}">Undo withdrawal</button>` : r.status !== "expelled" ? `<label class="hint" for="wd-${esc(r.id)}">Withdrawal date</label><input type="date" id="wd-${esc(r.id)}" value="${todayISO}" style="width:auto"><label class="hint" for="wa-${esc(r.id)}">Amount paid (R)</label><input type="number" id="wa-${esc(r.id)}" min="0" step="0.01" value="${r.savings}" style="width:9em"><button class="btn sm" data-withdraw="${esc(r.id)}">Record withdrawal</button>` : ""}
         <button class="btn sm danger" data-delmember="${esc(r.id)}">Remove member and payments</button>
       </div></div>`;
   }
@@ -183,8 +184,12 @@
     if (!db) return;
     try {
       if (btn.dataset.delpay) return confirmBtn(btn, "Confirm delete", async () => { await db.doc("payments/" + btn.dataset.delpay).delete(); toast("Payment deleted"); });
-      if (btn.dataset.withdraw) { const id = btn.dataset.withdraw; const d = $("#wd-" + CSS.escape(id)).value; if (!d) return; return confirmBtn(btn, "Confirm withdrawal", async () => { await db.doc("members/" + id).update({ withdrawn: d }); toast("Withdrawal recorded"); }); }
-      if (btn.dataset.unwithdraw) { await db.doc("members/" + btn.dataset.unwithdraw).update({ withdrawn: null }); toast("Withdrawal undone"); return; }
+      if (btn.dataset.withdraw) {
+        const id = btn.dataset.withdraw; const d = $("#wd-" + CSS.escape(id)).value; const a = $("#wa-" + CSS.escape(id)).value;
+        if (!d) return; if (a === "" || !(Number(a) >= 0)) { toast("Enter the amount paid"); return; }
+        return confirmBtn(btn, "Confirm withdrawal", async () => { await db.doc("members/" + id).update({ withdrawn: d, withdrawnAmount: Number(a) }); toast("Withdrawal recorded"); });
+      }
+      if (btn.dataset.unwithdraw) { await db.doc("members/" + btn.dataset.unwithdraw).update({ withdrawn: null, withdrawnAmount: null }); toast("Withdrawal undone"); return; }
       if (btn.dataset.delmember) return confirmBtn(btn, "Confirm remove", async () => {
         const id = btn.dataset.delmember;
         for (const p of state.payments.filter((p) => p.memberId === id)) await db.doc("payments/" + p.id).delete();
@@ -275,6 +280,7 @@
       <div><span>Penalties paid</span><span class="num">${R(T.penaltiesPaid)}</span></div>
       <div><span>Unpaid penalties deducted from payouts</span><span class="num">${R(T.penaltyDeductedProj)}</span></div>
       <div><span>Interest</span><span class="num">${R(T.interest)}</span></div>
+      ${T.withdrawalKept ? `<div><span>Kept from withdrawals (paid less than savings)</span><span class="num">${R(T.withdrawalKept)}</span></div>` : ""}
       <div class="total"><span>Total</span><span class="num">${R(T.fundProj)}</span></div>
       ${T.penaltyUnrecovered ? `<p class="hint">${R(T.penaltyUnrecovered)} in penalties is not covered: those members saved less than they owe.</p>` : ""}`;
   }
@@ -353,12 +359,13 @@
   $("#exportPayout").addEventListener("click", () => {
     const { ledger: L, totals: T } = state.res;
     const money = (n) => n.toFixed(2);
-    const rows = L.map((r) => [r.name, STATUS[r.status], r.monthsContributed, r.missedCount, money(r.totalPaid), money(r.penaltiesCharged), money(r.penaltiesPaid), money(r.penaltyDeducted), money(r.penaltyUnrecovered), money(r.payoutNow), money(r.payoutProj), r.status === "withdrawn" ? `paid ${r.withdrawn}` : ""]);
+    const rows = L.map((r) => [r.name, STATUS[r.status], r.monthsContributed, r.missedCount, money(r.totalPaid), money(r.penaltiesCharged), money(r.penaltiesPaid), money(r.penaltyDeducted), money(r.penaltyUnrecovered), money(r.payoutNow), money(r.payoutProj), r.status === "withdrawn" ? `paid ${money(r.paidOut)} on ${r.withdrawn}` : ""]);
     const kept = [["", "", "", "", "", "", "", "", "", "", "", ""],
       [`Paid out on ${RULES.PAYOUT_DAY} December`, "", "", "", "", "", "", "", "", money(T.decPayoutNow), money(T.decPayoutProj), ""],
       ["Kept by the Stokvel: penalties paid", "", "", "", "", "", "", "", "", "", money(T.penaltiesPaid), ""],
       ["Kept by the Stokvel: unpaid penalties deducted", "", "", "", "", "", "", "", "", "", money(T.penaltyDeductedProj), ""],
       ["Kept by the Stokvel: interest", "", "", "", "", "", "", "", "", "", money(T.interest), ""],
+      ["Kept by the Stokvel: from withdrawals", "", "", "", "", "", "", "", "", "", money(T.withdrawalKept), ""],
       ["Kept by the Stokvel: total", "", "", "", "", "", "", "", "", "", money(T.fundProj), ""]];
     offerFile(`as-majita-payout-${state.year}.csv`, toCsv([["member", "status", "months paid", "missed months", "paid in", "penalties charged", "penalties already paid", "penalties deducted from payout", "penalties not covered", "payout if today", `projected ${RULES.PAYOUT_DAY} Dec`, "note"], ...rows, ...kept]), "Payout CSV");
   });

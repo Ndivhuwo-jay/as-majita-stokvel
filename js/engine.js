@@ -147,21 +147,25 @@ function computeYear({ members, payments, year, interest, today }) {
     const projPenaltyDeducted = Math.min(penaltyOwed + projMissedAfter * RULES.PENALTY, projContrib);
     const projSavings = projContrib - projPenaltyDeducted;
 
-    if (withdrawnThisYear) monthTotals[wd.m - 1].withdrawals += savings;
+    // A withdrawing member is paid what was actually handed over (withdrawnAmount), or their savings if none was recorded.
+    // Any difference stays with the Stokvel. A December withdrawal is shown against November, the last month
+    const paidOut = withdrawnThisYear ? (mem.withdrawnAmount != null ? Number(mem.withdrawnAmount) : savings) : 0;
+    const withdrawalKept = withdrawnThisYear ? savings - paidOut : 0;
+    if (withdrawnThisYear) monthTotals[Math.min(wd.m, RULES.LAST_MONTH) - 1].withdrawals += paidOut;
 
     ledger.push({
       id: mem.id, name: mem.name, joined: mem.joined, withdrawn: mem.withdrawn || null,
       cells, status, due, totalPaid, contributions, penaltiesCharged, penaltiesPaid, penaltyOwed,
       arrears, credit, savings, monthsContributed, missedCount, lateCount, expelledMonth,
-      penaltyDeducted, penaltyUnrecovered, projPenaltyDeducted,
+      penaltyDeducted, penaltyUnrecovered, projPenaltyDeducted, paidOut, withdrawalKept,
       remaining, projContrib, projMonths, projSavings,
-      payoutNow: savings, payoutProj: projSavings,
+      payoutNow: withdrawnThisYear ? paidOut : savings, payoutProj: withdrawnThisYear ? paidOut : projSavings,
     });
   }
 
   const sum = (k, rows = ledger) => rows.reduce((s, r) => s + r[k], 0);
   const collected = sum("totalPaid");
-  const withdrawnOut = sum("savings", ledger.filter((r) => r.status === "withdrawn"));
+  const withdrawnOut = sum("paidOut");
   let running = 0;
   for (const mt of monthTotals) { running += mt.collected - mt.withdrawals; mt.balance = running; mt.closedOrOpen = mt.month <= cm; }
 
@@ -176,6 +180,7 @@ function computeYear({ members, payments, year, interest, today }) {
     penaltyDeducted: sum("penaltyDeducted"),
     penaltyDeductedProj: sum("projPenaltyDeducted"),
     penaltyUnrecovered: sum("penaltyUnrecovered"),
+    withdrawalKept: sum("withdrawalKept"),
     arrears: sum("arrears"),
     // Only active members still owe the Stokvel: expelled and withdrawn members' penalties come off their payout instead
     owedContrib: sum("arrears", active),
