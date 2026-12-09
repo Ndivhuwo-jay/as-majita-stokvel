@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+// The 15 December payout leaves out anyone already paid out early
+const r2DecPayout = (res) => res.ledger.filter((l) => !l.paidEarly).reduce((t, l) => t + l.payoutProj, 0);
 const { computeYear, deadline, isLate } = require("../js/engine.js");
 global.window = {};
 require("../js/seed-data.js");
@@ -57,6 +59,20 @@ assert.equal(Math.round(wd.totals.fundNow * 100), Math.round((wd.totals.penaltie
 const wdPlain = wdRun(null).ledger.find((l) => l.id === "m-makhera");
 assert.equal(wdPlain.paidOut, wdPlain.savings);
 assert.equal(wdPlain.withdrawalKept, 0);
+// An expelled member can be paid out early: they stay expelled, leave the 15 December payout, and penalties stop
+const expRun = (withdrawn, amount) => computeYear({ members: s.members.map((m) => (m.id === "m-trevor" ? { ...m, withdrawn, withdrawnAmount: amount } : m)), payments: s.payments, year: 2026, interest: 0, today: "2026-12-09" });
+const expDec = expRun("2026-12-09", 1050), trevorPaid = expDec.ledger.find((l) => l.id === "m-trevor");
+assert.equal(trevorPaid.status, "expelled");
+assert.equal(trevorPaid.paidEarly, true);
+assert.equal(trevorPaid.paidOut, 1050);
+assert.equal(trevorPaid.withdrawalKept, 0);
+assert.equal(expDec.totals.decPayoutProj, r2DecPayout(expDec) );
+assert.equal(Math.round((expDec.totals.decPayoutNow + expDec.totals.fundNow) * 100), Math.round(expDec.totals.balance * 100));
+// Paid out in September: Feb, Mar, May, Jun, Jul and Aug are charged, nothing after
+const trevorSep = expRun("2026-09-15", 1200).ledger.find((l) => l.id === "m-trevor");
+assert.equal(trevorSep.missedCount, 6);
+assert.equal(trevorSep.savings, 1200);
+assert.equal(trevorSep.cells[9].state, "withdrawn");
 // Interest stays with the Stokvel: payouts do not change, the Stokvel's share grows by the interest
 const withInterest = computeYear({ members: s.members, payments: s.payments, year: 2026, interest: 1587.27, today: "2026-10-21" });
 assert.equal(withInterest.totals.decPayoutNow, r.totals.decPayoutNow);

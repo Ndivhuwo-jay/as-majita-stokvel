@@ -145,6 +145,7 @@
     let note = "";
     if (r.status === "expelled") note = `Expelled automatically after three missed months in a row (ending ${MONTHS[r.expelledMonth - 1]}). ` + (r.penaltyUnrecovered
       ? `The ${R(r.totalPaid)} paid in does not cover the ${R(r.penaltiesCharged)} in penalties (${r.missedCount} missed months × R50), so nothing is refunded.`
+      : r.paidEarly ? `Paid out ${R(r.paidOut)} on ${fmtDate(r.withdrawn)}: ${R(r.totalPaid)} paid in less ${R(r.penaltiesCharged)} in penalties (${r.missedCount} missed months × R50)${r.withdrawalKept > 0 ? `, and ${R(r.withdrawalKept)} stays with the Stokvel` : ""}.`
       : `Gets back ${R(r.savings)} on ${RULES.PAYOUT_DAY} December: ${R(r.totalPaid)} paid in less ${R(r.penaltiesCharged)} in penalties (${r.missedCount} missed months × R50). Each month missed after expulsion, up to November, also costs R50.`);
     else if (r.status === "withdrawn") note = `Withdrew on ${fmtDate(r.withdrawn)}. Received ${R(r.paidOut)}. Savings were ${R(r.savings)}${r.penaltyDeducted ? ` after ${R(r.penaltyDeducted)} penalties were deducted` : ""}` +
       (r.withdrawalKept > 0 ? `, so ${R(r.withdrawalKept)} stays with the Stokvel.` : r.withdrawalKept < 0 ? `, so ${R(-r.withdrawalKept)} more than the savings was paid.` : ".");
@@ -163,7 +164,7 @@
       </div>
       <div class="tablewrap"><table><thead><tr><th>Date</th><th>For</th><th class="r">Amount</th><th></th><th>Note</th><th class="writer"></th></tr></thead><tbody>${payRows || `<tr><td colspan="6" class="dim">No payments in ${state.year}.</td></tr>`}</tbody></table></div>
       <div class="row writer">
-        ${r.status === "withdrawn" ? `<button class="btn sm" data-unwithdraw="${esc(r.id)}">Undo withdrawal</button>` : r.status !== "expelled" ? `<label class="hint" for="wd-${esc(r.id)}">Withdrawal date</label><input type="date" id="wd-${esc(r.id)}" value="${todayISO}" style="width:auto"><label class="hint" for="wa-${esc(r.id)}">Amount paid (R)</label><input type="number" id="wa-${esc(r.id)}" min="0" step="0.01" value="${r.savings}" style="width:9em"><button class="btn sm" data-withdraw="${esc(r.id)}">Record withdrawal</button>` : ""}
+        ${r.paidEarly ? `<button class="btn sm" data-unwithdraw="${esc(r.id)}">Undo withdrawal</button>` : r.status !== "expelled" || r.savings > 0 ? `<label class="hint" for="wd-${esc(r.id)}">Withdrawal date</label><input type="date" id="wd-${esc(r.id)}" value="${todayISO}" style="width:auto"><label class="hint" for="wa-${esc(r.id)}">Amount paid (R)</label><input type="number" id="wa-${esc(r.id)}" min="0" step="0.01" value="${r.savings}" style="width:9em"><button class="btn sm" data-withdraw="${esc(r.id)}">Record withdrawal</button>` : ""}
         <button class="btn sm danger" data-delmember="${esc(r.id)}">Remove member and payments</button>
       </div></div>`;
   }
@@ -255,7 +256,7 @@
       <td><b>${esc(r.name)}</b></td><td>${pill(r.status)}</td><td class="r num">${r.monthsContributed}${r.remaining ? ` → ${r.projMonths}` : ""}</td>
       <td class="r num">${R(r.totalPaid)}</td><td class="r num">${r.missedCount || "–"}</td>
       <td class="r num ${r.penaltiesCharged ? "neg" : "dim"}">${r.penaltiesCharged ? "−" + R(r.penaltiesCharged) : "–"}${r.penaltyUnrecovered ? `<div class="hint">${R(r.penaltyUnrecovered)} not covered</div>` : ""}</td>
-      <td class="r num">${R(r.payoutNow)}</td><td class="r num"><b>${R(r.payoutProj)}</b>${r.status === "withdrawn" ? `<div class="hint">paid ${fmtDate(r.withdrawn)}</div>` : ""}</td></tr>`).join("");
+      <td class="r num">${R(r.payoutNow)}</td><td class="r num"><b>${R(r.payoutProj)}</b>${r.paidEarly ? `<div class="hint">paid ${fmtDate(r.withdrawn)}</div>` : ""}</td></tr>`).join("");
     $("#payoutTable").innerHTML = `<thead><tr><th>Member</th><th>Status</th><th class="r">Months paid</th><th class="r">Paid in</th><th class="r">Missed months</th><th class="r">Penalties (R50 each)</th><th class="r">Payout if today</th><th class="r">Projected ${RULES.PAYOUT_DAY} Dec</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="8" class="empty">No members yet.</td></tr>`}</tbody>
       <tfoot><tr><td colspan="6">Paid out on ${RULES.PAYOUT_DAY} December</td><td class="r num">${R(T.decPayoutNow)}</td><td class="r num">${R(T.decPayoutProj)}</td></tr></tfoot>`;
@@ -359,7 +360,7 @@
   $("#exportPayout").addEventListener("click", () => {
     const { ledger: L, totals: T } = state.res;
     const money = (n) => n.toFixed(2);
-    const rows = L.map((r) => [r.name, STATUS[r.status], r.monthsContributed, r.missedCount, money(r.totalPaid), money(r.penaltiesCharged), money(r.penaltiesPaid), money(r.penaltyDeducted), money(r.penaltyUnrecovered), money(r.payoutNow), money(r.payoutProj), r.status === "withdrawn" ? `paid ${money(r.paidOut)} on ${r.withdrawn}` : ""]);
+    const rows = L.map((r) => [r.name, STATUS[r.status], r.monthsContributed, r.missedCount, money(r.totalPaid), money(r.penaltiesCharged), money(r.penaltiesPaid), money(r.penaltyDeducted), money(r.penaltyUnrecovered), money(r.payoutNow), money(r.payoutProj), r.paidEarly ? `paid ${money(r.paidOut)} on ${r.withdrawn}` : ""]);
     const kept = [["", "", "", "", "", "", "", "", "", "", "", ""],
       [`Paid out on ${RULES.PAYOUT_DAY} December`, "", "", "", "", "", "", "", "", money(T.decPayoutNow), money(T.decPayoutProj), ""],
       ["Kept by the Stokvel: penalties paid", "", "", "", "", "", "", "", "", "", money(T.penaltiesPaid), ""],

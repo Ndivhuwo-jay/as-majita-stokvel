@@ -75,11 +75,13 @@ function computeYear({ members, payments, year, interest, today }) {
       const inMonth = pays.filter((p) => p.fm === m);
       const paid = inMonth.reduce((s, p) => s + p.amount, 0);
       if (m < start) { cells.push({ m, state: "na", paid: 0 }); continue; }
+      // Nothing is due after a withdrawal, whether or not the member had been expelled
+      if (m > lastMonth) { cells.push({ m, state: "withdrawn", paid: 0 }); continue; }
       // Expelled members owe no more contributions, but every month they miss still costs the R50 penalty.
       // Anything they still pay is theirs: it settles penalties first and the rest is refunded with their savings
       if (expelledMonth) {
         receive(m, inMonth, paid);
-        const missed = paid === 0 && m <= cm && todayISO > deadline(year, m);
+        const missed = paid === 0 && m <= cm && m <= lastDue && todayISO > deadline(year, m);
         if (missed) {
           penaltiesCharged += RULES.PENALTY;
           monthTotals[m - 1].missedCount++; monthTotals[m - 1].penalties += RULES.PENALTY;
@@ -87,7 +89,6 @@ function computeYear({ members, payments, year, interest, today }) {
         cells.push({ m, state: missed ? "missed" : "expelled", paid });
         continue;
       }
-      if (m > lastMonth) { cells.push({ m, state: "withdrawn", paid: 0 }); continue; }
       if (m > cm) { cells.push({ m, state: "future", paid: 0 }); continue; }
 
       const owed = m <= lastDue;
@@ -157,7 +158,7 @@ function computeYear({ members, payments, year, interest, today }) {
       id: mem.id, name: mem.name, joined: mem.joined, withdrawn: mem.withdrawn || null,
       cells, status, due, totalPaid, contributions, penaltiesCharged, penaltiesPaid, penaltyOwed,
       arrears, credit, savings, monthsContributed, missedCount, lateCount, expelledMonth,
-      penaltyDeducted, penaltyUnrecovered, projPenaltyDeducted, paidOut, withdrawalKept,
+      penaltyDeducted, penaltyUnrecovered, projPenaltyDeducted, paidOut, withdrawalKept, paidEarly: !!withdrawnThisYear,
       remaining, projContrib, projMonths, projSavings,
       payoutNow: withdrawnThisYear ? paidOut : savings, payoutProj: withdrawnThisYear ? paidOut : projSavings,
     });
@@ -170,8 +171,8 @@ function computeYear({ members, payments, year, interest, today }) {
   for (const mt of monthTotals) { running += mt.collected - mt.withdrawals; mt.balance = running; mt.closedOrOpen = mt.month <= cm; }
 
   const active = ledger.filter((r) => r.status !== "expelled" && r.status !== "withdrawn");
-  // Withdrawn members were paid when they left; everyone else, expelled members included, is paid on 15 December
-  const dec = ledger.filter((r) => r.status !== "withdrawn");
+  // Members who withdrew, expelled or not, were paid when they left; everyone else is paid on 15 December
+  const dec = ledger.filter((r) => !r.paidEarly);
   const totals = {
     collected, withdrawnOut, interest,
     balance: collected - withdrawnOut + interest,
