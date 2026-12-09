@@ -62,7 +62,8 @@ assert.equal(wdPlain.withdrawalKept, 0);
 // An expelled member can be paid out early: they stay expelled, leave the 15 December payout, and penalties stop
 const expRun = (withdrawn, amount) => computeYear({ members: s.members.map((m) => (m.id === "m-trevor" ? { ...m, withdrawn, withdrawnAmount: amount } : m)), payments: s.payments, year: 2026, interest: 0, today: "2026-12-09" });
 const expDec = expRun("2026-12-09", 1050), trevorPaid = expDec.ledger.find((l) => l.id === "m-trevor");
-assert.equal(trevorPaid.status, "expelled");
+assert.equal(trevorPaid.status, "withdrawn");
+assert.equal(trevorPaid.expelledMonth, 7);
 assert.equal(trevorPaid.paidEarly, true);
 assert.equal(trevorPaid.paidOut, 1050);
 assert.equal(trevorPaid.withdrawalKept, 0);

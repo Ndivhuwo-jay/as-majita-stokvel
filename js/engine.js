@@ -131,8 +131,9 @@ function computeYear({ members, payments, year, interest, today }) {
     const lastSettled = [...cells].reverse().find((c) => c.state === "ontime" || c.state === "late" || c.state === "missed");
 
     let status;
-    if (expelledMonth) status = "expelled";
-    else if (withdrawnThisYear) status = "withdrawn";
+    // Once paid out, a member shows as withdrawn even if they had been expelled (expelledMonth still records it)
+    if (withdrawnThisYear) status = "withdrawn";
+    else if (expelledMonth) status = "expelled";
     else if (arrears > 0 || penaltyOwed > 0) status = "arrears";
     else if (lastSettled && lastSettled.state === "late") status = "late";
     else status = "good";
